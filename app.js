@@ -965,6 +965,8 @@ function openBook(b, opts) {
   $('bookMeta').textContent = toArabicDigits(b.pages) + ' صفحة · ' + toArabicDigits(b.segments.length) +
     ' مقطع · حوالي ' + toArabicDigits(Math.max(1, Math.round(words / 140))) + ' دقيقة';
   $('ocrWarn').style.display = 'none';
+  const hb = $('voiceBannerHome');
+  if (hb) hb.style.display = 'none';
   $('ocrBox').style.display = 'none';
   $('ocrProg').style.display = 'none';
   index = 0;
@@ -987,6 +989,7 @@ $('btnClose').addEventListener('click', () => {
   $('player').classList.remove('on');
   $('uploader').classList.remove('hidden');
   showResumeCard();
+  evaluateVoices();
 });
 
 /* ---------- كارت آخر كتاب ---------- */
