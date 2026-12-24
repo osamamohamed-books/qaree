@@ -1207,7 +1207,7 @@ function paragraphsFromPlainText(text) {
   return out.filter((p) => {
     const letters = (p.match(ARABIC_LETTER) || []).length;
     const total = p.replace(/\s/g, '').length;
-    return letters >= 3 && total > 0 && letters / total >= 0.55;
+    return letters >= 8 && total > 0 && letters / total >= 0.7;
   });
 }
 
