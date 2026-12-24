@@ -26,7 +26,9 @@ const defaultSettings = {
   ttsModel: 'gemini-2.5-flash-preview-tts',
   verifyModel: 'gemini-2.5-flash',
   verify: true,
-  apiKey: ''
+  apiKey: '',
+  ocrFix: false,
+  ocrQuality: 'best'
 };
 let settings = Object.assign({}, defaultSettings, readJSON(LS_SETTINGS, {}));
 function readJSON(key, fallback) {
@@ -360,7 +362,8 @@ async function extractPdf(file, onProgress) {
       segments.push({ text: spoken, raw: raw, para: pi });
     });
   });
-  return { pages: pdf.numPages, pagesLines, paragraphs, segments, emptyPages, garbagePages, usablePages };
+  const pageTexts = pagesLines.map((lines) => lines.map((l) => l.text).join('\n'));
+  return { pages: pdf.numPages, pagesLines, pageTexts, paragraphs, segments, emptyPages, garbagePages, usablePages, doc: pdf };
 }
 
 /* ---------- مخزن آخر كتاب ---------- */
@@ -767,7 +770,9 @@ $('fileInput').addEventListener('change', (e) => {
 });
 
 async function handleFile(file) {
-  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { toast('اختار ملف PDF'); return; }
+  const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
+  const isImage = /^image\//.test(file.type || '');
+  if (!isPdf && !isImage) { toast('اختار ملف PDF أو صورة'); return; }
   const key = bookKeyOf(file.name, file.size);
   $('statusCard').style.display = 'block';
   $('statusTitle').textContent = 'بقرا الملف: ' + file.name;
@@ -775,6 +780,20 @@ async function handleFile(file) {
   $('statusNote').textContent = '';
   $('statusCount').textContent = '';
   try {
+    if (isImage) {
+      const img = await createImageBitmap(file);
+      imageRef = img;
+      pdfDocRef = null;
+      book = {
+        name: file.name, size: file.size, pages: 1, emptyPages: 1,
+        segments: [], pageTexts: [''], key: key, at: Date.now()
+      };
+      openBook(book, { resume: false });
+      $('statusCard').style.display = 'none';
+      showOcrBox('دي صورة مش PDF — شغّل OCR عشان نحوّلها نص يتقرا.');
+      toast('صورة جاهزة للـOCR', 2500);
+      return;
+    }
     const t0 = performance.now();
     const res = await extractPdf(file, (p, total) => {
       $('statusBar').style.width = Math.round((p / total) * 100) + '%';
@@ -782,29 +801,32 @@ async function handleFile(file) {
     });
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     const bad = res.emptyPages + res.garbagePages;
-    if (!res.segments.length || res.usablePages === 0) {
-      $('statusTitle').textContent = 'الملف ده مش بيطلع نص عربي';
-      $('statusNote').innerHTML = 'أغلب صفحات الملف يا إما صور (سكان) يا إما الخط اللي جواه مش بيسمح باستخراج النص، فمفيش كلام ينفع يتقري.<br><br>' +
-        'الحل: استخدم تطبيق OCR على الموبايل (زي Google Lens أو Adobe Scan) يحوّل الصفحات لنص، أو جرّب نسخة PDF تانية من الكتاب فيها نص حقيقي (لو ظهرت الكلمات لما تحددها بالماوس في أي قارئ PDF، يبقى فيها نص).';
-      $('statusCount').textContent = '';
-      return;
-    }
+    pdfDocRef = res.doc;
+    imageRef = null;
     book = {
       name: file.name, size: file.size, pages: res.pages,
-      emptyPages: bad, segments: res.segments, key: key, at: Date.now()
+      emptyPages: bad, segments: res.segments, pageTexts: res.pageTexts, key: key, at: Date.now()
     };
     openBook(book, { resume: false });
+    $('statusCard').style.display = 'none';
+    if (!res.segments.length) {
+      $('ocrWarn').style.display = 'block';
+      $('ocrWarn').innerHTML = 'الملف ده صفحاته صور (سكان) — مفيش نص جواه. شغّل الـOCR عشان يتقرا.';
+      showOcrBox('دي أول مرة تستخدم OCR: بينزّل ملف اللغة العربي مرة واحدة وبعدها بيشتغل أوفلاين.');
+      toast('المحتاج OCR: ' + toArabicDigits(bad) + ' صفحة', 4000);
+      return;
+    }
     if (bad > 0) {
       const parts = [];
       if (res.emptyPages) parts.push(toArabicDigits(res.emptyPages) + ' صفحة صور (مفيش نص)');
       if (res.garbagePages) parts.push(toArabicDigits(res.garbagePages) + ' صفحة خطها مش مدعوم');
       $('ocrWarn').style.display = 'block';
       $('ocrWarn').innerHTML = 'تحذير: ' + parts.join(' و ') + ' من أصل ' + toArabicDigits(res.pages) +
-        ' صفحة اتخطت. باقي الكتاب (' + toArabicDigits(res.usablePages) + ' صفحة) هيتقرا عادي.';
+        ' صفحة اتخطت. باقي الكتاب (' + toArabicDigits(res.usablePages) + ' صفحة) هيتقرا عادي — وتقدر تشغّل OCR على الصفحات دي.';
+      showOcrBox();
     }
-    $('statusCard').style.display = 'none';
     saveLastBook({ name: book.name, size: book.size, pages: book.pages, key: book.key, at: book.at });
-    idbSet(book.key, { name: book.name, size: book.size, pages: book.pages, emptyPages: bad, segments: book.segments, key: book.key, at: book.at }).catch(() => {});
+    idbSet(book.key, { name: book.name, size: book.size, pages: book.pages, emptyPages: bad, segments: book.segments, pageTexts: book.pageTexts, key: book.key, at: book.at }).catch(() => {});
     toast('خلصت في ' + secs + ' ثانية: ' + toArabicDigits(book.segments.length) + ' مقطع', 3500);
   } catch (e) {
     console.error('extract failed', e);
@@ -824,6 +846,8 @@ function openBook(b, opts) {
   $('bookMeta').textContent = toArabicDigits(b.pages) + ' صفحة · ' + toArabicDigits(b.segments.length) +
     ' مقطع · حوالي ' + toArabicDigits(Math.max(1, Math.round(words / 140))) + ' دقيقة';
   $('ocrWarn').style.display = 'none';
+  $('ocrBox').style.display = 'none';
+  $('ocrProg').style.display = 'none';
   index = 0;
   restorePosition();
   renderSegments();
@@ -857,7 +881,12 @@ function showResumeCard() {
   $('btnResume').onclick = async () => {
     const b = await idbGet(meta.key);
     if (!b) { toast('النسخة المحفوظة مش موجودة، ارفع الملف تاني'); return; }
+    pdfDocRef = null; imageRef = null;
     openBook(b, { resume: true });
+    if (b.pageTexts && countOcrPages()) {
+      showOcrBox('لو عايز تعمل OCR باقي الصفحات، ارفع نفس الملف تاني (المحفوظ مش فيه صور الصفحات).');
+      $('btnOcr').disabled = true;
+    }
   };
   $('btnForget').onclick = async () => {
     try { await idbOpen().then((db) => { const tx = db.transaction('books', 'readwrite'); tx.objectStore('books').delete(meta.key); }); } catch (e) {}
@@ -874,6 +903,8 @@ function openSheet() {
   $('verifyModel').value = settings.verifyModel || '';
   $('geminiVoice').value = settings.geminiVoice || 'Fola';
   $('verifyToggle').checked = !!settings.verify;
+  $('ocrFixToggle').checked = !!settings.ocrFix;
+  $('ocrQuality').value = settings.ocrQuality || 'best';
   $('rateRange').value = settings.deviceRate;
   $('rateVal').textContent = toArabicDigits((+settings.deviceRate).toFixed(2).replace(/0$/, ''));
   $('geminiRate').value = settings.geminiRate;
@@ -913,6 +944,14 @@ $('ttsModel').addEventListener('change', (e) => { settings.ttsModel = e.target.v
 $('verifyModel').addEventListener('change', (e) => { settings.verifyModel = e.target.value.trim(); saveSettings(); });
 $('geminiVoice').addEventListener('change', (e) => { settings.geminiVoice = e.target.value; saveSettings(); updateVoicePill(); });
 $('verifyToggle').addEventListener('change', (e) => { settings.verify = e.target.checked; saveSettings(); });
+$('ocrFixToggle').addEventListener('change', (e) => {
+  settings.ocrFix = e.target.checked; saveSettings();
+  if (settings.ocrFix && !settings.apiKey) toast('محتاج مفتاح Gemini عشان التصحيح يشتغل');
+});
+$('ocrQuality').addEventListener('change', (e) => {
+  settings.ocrQuality = e.target.value; saveSettings();
+  if (ocrWorker) { try { ocrWorker.terminate(); } catch (err) {} ocrWorker = null; }
+});
 
 $('btnTestKey').addEventListener('click', async () => {
   const key = ($('apiKey').value || '').trim();
@@ -1010,3 +1049,184 @@ function init() {
   window.addEventListener('beforeunload', () => { savePosition(); });
 }
 document.addEventListener('DOMContentLoaded', init);
+
+/* ================= OCR ================= */
+let pdfDocRef = null;
+let imageRef = null;
+let ocrWorker = null;
+let ocrStop = false;
+
+function countOcrPages() {
+  if (!book || !book.pageTexts) return 0;
+  return book.pageTexts.filter((t) => !t || t.replace(/\s/g, '').length < 10).length;
+}
+function showOcrBox(msg) {
+  $('ocrBox').style.display = 'block';
+  const need = countOcrPages();
+  $('btnOcr').textContent = need ? 'شغّل OCR على ' + toArabicDigits(need) + ' صفحة' : 'شغّل OCR';
+  if (msg) $('ocrHint').textContent = msg;
+}
+function setOcrState(txt) { $('ocrState').textContent = txt; }
+
+async function getOcrWorker() {
+  if (ocrWorker) return ocrWorker;
+  if (typeof Tesseract === 'undefined') throw new Error('مكتبة OCR مش محمّلة');
+  const fast = settings.ocrQuality === 'fast';
+  setOcrState(fast ? 'بجهّز OCR (نسخة سريعة)…' : 'بجهّز OCR (أعلى دقة)…');
+  ocrWorker = await Tesseract.createWorker('ara', 1, {
+    workerPath: 'vendor/tesseract/worker.min.js',
+    corePath: 'vendor/tesseract/core',
+    langPath: fast ? 'vendor/tesseract/lang_fast' : 'vendor/tesseract/lang',
+    logger: (m) => {
+      if (m && m.status) {
+        const pct = m.progress ? ' ' + Math.round(m.progress * 100) + '٪' : '';
+        if (/loading|initializ|download/i.test(m.status)) setOcrState('بجهّز OCR: ' + m.status + pct);
+      }
+    }
+  });
+  return ocrWorker;
+}
+
+/* تنظيف بسيط لنص OCR قبل القراءة */
+function cleanOcrText(t) {
+  let s = String(t || '');
+  s = s.replace(/\r/g, '');
+  s = s.replace(/[ \t]+\n/g, '\n');
+  s = s.split('\n').map((l) => l.trim()).filter((l) => {
+    if (!l) return false;
+    const letters = (l.match(ARABIC_LETTER) || []).length;
+    return letters >= 2 || /[.!؟]$/.test(l);
+  }).join('\n');
+  s = s.replace(/\n{3,}/g, '\n\n');
+  return s.trim();
+}
+
+/* تصحيح نص OCR بـGemini (اختياري) */
+async function geminiFixOcr(text) {
+  const key = (settings.apiKey || '').trim();
+  if (!key) return text;
+  const model = (settings.verifyModel || 'gemini-2.5-flash').trim();
+  const body = {
+    contents: [{ parts: [{ text: 'النص ده مستخرج بـOCR من صفحة كتاب عربي وفيه أخطاء. صحّح الأخطاء الإملائية والكلمات المقطوعة، وحافظ على النص والمعنى والترتيب زي ما هو. رجّع النص المصحّح بس من غير أي تعليق:\n\n' + text }] }],
+    generationConfig: { temperature: 0 }
+  };
+  const data = await geminiJson('/models/' + encodeURIComponent(model) + ':generateContent', body, key);
+  const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+  const out = parts.map((p) => p.text || '').join('\n').trim();
+  return out || text;
+}
+
+async function pageCanvas(pno) {
+  if (imageRef) {
+    const scale = Math.min(3, Math.max(1, 1800 / (imageRef.width || 1800)));
+    const c = document.createElement('canvas');
+    c.width = Math.round((imageRef.width || 1200) * scale);
+    c.height = Math.round((imageRef.height || 1600) * scale);
+    c.getContext('2d').drawImage(imageRef, 0, 0, c.width, c.height);
+    return c;
+  }
+  if (!pdfDocRef) throw new Error('الملف مش محمّل في الذاكرة');
+  const page = await pdfDocRef.getPage(pno);
+  const vp = page.getViewport({ scale: 2.1 });
+  const c = document.createElement('canvas');
+  c.width = Math.round(vp.width);
+  c.height = Math.round(vp.height);
+  await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+  return c;
+}
+
+async function runOcr() {
+  if (!book) return;
+  if (!pdfDocRef && !imageRef) {
+    toast('الملف مش محمّل في الذاكرة — ارفع الملف تاني عشان نعمله OCR', 5000);
+    return;
+  }
+  const targets = [];
+  book.pageTexts.forEach((t, i) => { if (!t || t.replace(/\s/g, '').length < 10) targets.push(i + 1); });
+  if (!targets.length) { toast('مفيش صفحات محتاجة OCR'); return; }
+  ocrStop = false;
+  $('btnOcr').disabled = true;
+  $('ocrProg').style.display = 'block';
+  $('ocrBar').style.width = '0%';
+  let worker;
+  try { worker = await getOcrWorker(); }
+  catch (e) {
+    console.error(e);
+    setOcrState('مش قادر أشغّل OCR: ' + e.message);
+    $('btnOcr').disabled = false;
+    return;
+  }
+  let done = 0;
+  for (let k = 0; k < targets.length; k++) {
+    if (ocrStop) break;
+    const pno = targets[k];
+    setOcrState('صفحة ' + toArabicDigits(pno) + ' من ' + toArabicDigits(book.pages) +
+      ' · ' + toArabicDigits(k + 1) + '/' + toArabicDigits(targets.length));
+    $('ocrBar').style.width = Math.round((k / targets.length) * 100) + '%';
+    let text = '';
+    try {
+      const canvas = await pageCanvas(pno);
+      const res = await worker.recognize(canvas);
+      text = cleanOcrText((res.data && res.data.text) || '');
+      canvas.width = canvas.height = 0;
+    } catch (e) {
+      console.error('ocr page failed', pno, e);
+      continue;
+    }
+    if (settings.ocrFix && settings.apiKey && text.length > 20) {
+      setOcrState('بصحّح صفحة ' + toArabicDigits(pno) + ' بـGemini…');
+      try { text = await geminiFixOcr(text); } catch (e) { console.warn('fix failed', e); }
+    }
+    book.pageTexts[pno - 1] = text;
+    done++;
+    if (done % 2 === 0) rebuildSegments(true);
+  }
+  rebuildSegments();
+  $('ocrBar').style.width = '100%';
+  setOcrState(ocrStop ? 'اتوقف بعد ' + toArabicDigits(done) + ' صفحة' : 'خلص OCR: ' + toArabicDigits(done) + ' صفحة');
+  $('btnOcr').disabled = false;
+  if (done) {
+    $('ocrHint').textContent = 'الـOCR خلص. النص موجود في المقاطع تحت — راجعه من «شكل النص قبل القراءة».';
+    saveLastBook({ name: book.name, size: book.size, pages: book.pages, key: book.key, at: book.at });
+    idbSet(book.key, { name: book.name, size: book.size, pages: book.pages, emptyPages: 0, segments: book.segments, pageTexts: book.pageTexts, key: book.key, at: book.at }).catch(() => {});
+  }
+}
+
+/* يبني المقاطع من نص كل الصفحات (نص عادي + OCR) بالترتيب */
+function paragraphsFromPlainText(text) {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const out = [];
+  let cur = '';
+  for (const line of lines) {
+    if (!cur) cur = line;
+    else cur += ' ' + line;
+    if (/[.!؟?…]$/.test(line) && cur.length > 80) { out.push(cur); cur = ''; }
+    if (cur.length > 800) { out.push(cur); cur = ''; }
+  }
+  if (cur) out.push(cur);
+  return out.filter((p) => (p.match(ARABIC_LETTER) || []).length >= 3);
+}
+
+function rebuildSegments(keepQuiet) {
+  if (!book || !book.pageTexts) return;
+  const segs = [];
+  book.pageTexts.forEach((t, pi) => {
+    if (!t) return;
+    paragraphsFromPlainText(t).forEach((p) => {
+      splitForSpeech(p).forEach((raw) => {
+        const spoken = normalizeForSpeech(raw);
+        if (spoken) segs.push({ text: spoken, raw: raw, para: pi });
+      });
+    });
+  });
+  book.segments = segs;
+  const words = segs.reduce((n, s) => n + s.text.split(/\s+/).length, 0);
+  $('bookMeta').textContent = toArabicDigits(book.pages) + ' صفحة · ' + toArabicDigits(segs.length) +
+    ' مقطع · حوالي ' + toArabicDigits(Math.max(1, Math.round(words / 140))) + ' دقيقة';
+  index = Math.min(index, Math.max(0, segs.length - 1));
+  renderSegments();
+  if (!keepQuiet) toast('بقى فيه ' + toArabicDigits(segs.length) + ' مقطع', 2500);
+}
+
+$('btnOcr').addEventListener('click', runOcr);
+$('btnOcrStop').addEventListener('click', () => { ocrStop = true; setOcrState('بيوقف…'); });
