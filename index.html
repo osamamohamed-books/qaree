@@ -189,6 +189,10 @@
 
   </section>
 
+  <div class="card" id="voiceBannerHome" class="warn" style="display:none">
+    <div class="warn" id="voiceBannerHomeInner"></div>
+  </div>
+
   <div class="card" id="statusCard" style="display:none">
       <div class="row" style="justify-content:space-between;margin-bottom:8px">
         <strong id="statusTitle">جاري قراءة الملف…</strong>
@@ -209,6 +213,7 @@
         <button class="iconbtn" id="btnClose" title="اقفل الكتاب" aria-label="اقفل الكتاب"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
       <div id="ocrWarn" class="warn" style="display:none;margin-top:12px"></div>
+      <div id="voiceBanner" class="warn" style="display:none;margin-top:12px"></div>
       <div id="ocrBox" style="display:none;margin-top:12px">
         <button class="btn" id="btnOcr" style="width:100%">شغّل OCR على الصفحات المصورة</button>
         <div class="hint" id="ocrHint" style="margin-top:8px">أول مرة بس بينزّل ملف اللغة العربي (~١١ ميجا) وبعدها بيشتغل أوفلاين.</div>
@@ -313,6 +318,11 @@
       <div class="progress" style="margin-top:10px"><i id="dlBar"></i></div>
       <div class="hint" id="dlState" style="margin-top:6px"></div>
     </div>
+
+    <h3>تشخيص الصوت</h3>
+    <div class="hint" id="voiceDiag" style="margin-bottom:10px">…</div>
+    <button class="btn small ghost" id="btnDiagVoice" style="margin-bottom:6px">جرّب صوت تجريبي</button>
+    <div class="hint" id="diagResult"></div>
 
     <h3>OCR</h3>
     <label class="field">
