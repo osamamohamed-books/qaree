@@ -420,15 +420,17 @@ function refreshVoices() {
   const list = arabic.length ? arabic : voices;
   const sel = $('voiceSelect');
   sel.innerHTML = '';
-  if (!list.length) {
-    const o = el('option', null, 'مفيش أصوات متاحة على الجهاز');
-    o.value = '';
-    sel.appendChild(o);
-    return;
-  }
   const auto = el('option', null, 'تلقائي — أفضل صوت عربي متاح');
   auto.value = '';
   sel.appendChild(auto);
+  if (!list.length) {
+    const o = el('option', null, 'قايمة الأصوات فاضية — التطبيق بيجرّب ينطق لوحده');
+    o.value = '';
+    o.disabled = true;
+    sel.appendChild(o);
+    sel.value = '';
+    return;
+  }
   list.forEach((v) => {
     const o = el('option', null, (v.name || v.lang) + ' — ' + v.lang);
     o.value = v.voiceURI || v.name;
