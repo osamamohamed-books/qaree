@@ -1204,7 +1204,11 @@ function paragraphsFromPlainText(text) {
     if (cur.length > 800) { out.push(cur); cur = ''; }
   }
   if (cur) out.push(cur);
-  return out.filter((p) => (p.match(ARABIC_LETTER) || []).length >= 3);
+  return out.filter((p) => {
+    const letters = (p.match(ARABIC_LETTER) || []).length;
+    const total = p.replace(/\s/g, '').length;
+    return letters >= 3 && total > 0 && letters / total >= 0.55;
+  });
 }
 
 function rebuildSegments(keepQuiet) {
