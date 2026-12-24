@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f1e8">
+<meta name="description" content="قارئي — ارفع أي PDF عربي واسمعه بصوت واضح، كله على جهازك.">
+<title>قارئي — كتبك بصوت</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root{
+    --paper:#f6f1e8;
+    --card:#fffdf8;
+    --ink:#2a2119;
+    --ink-soft:#6b5c4c;
+    --line:#e4d9c8;
+    --accent:#8a5a2b;
+    --accent-soft:#f0e2ce;
+    --warn:#8a4b12;
+    --warn-bg:#fdf0dd;
+    --ok:#2f6b46;
+    --shadow:0 2px 10px rgba(70,50,25,.08);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--paper);color:var(--ink);
+    font-family:"Noto Naskh Arabic","Noto Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
+    font-size:17px;line-height:1.75;
+    padding-bottom:calc(150px + env(safe-area-inset-bottom));
+    overscroll-behavior-y:contain;
+  }
+  header{
+    position:sticky;top:0;z-index:20;background:rgba(246,241,232,.96);
+    backdrop-filter:blur(8px);border-bottom:1px solid var(--line);
+    padding:10px 14px calc(10px) 14px;display:flex;align-items:center;gap:10px;
+  }
+  header h1{font-size:20px;margin:0;font-weight:700;letter-spacing:0}
+  header .sub{font-size:12px;color:var(--ink-soft);margin-top:-2px}
+  header .grow{flex:1}
+  .iconbtn{
+    border:1px solid var(--line);background:var(--card);color:var(--ink);
+    width:42px;height:42px;border-radius:14px;display:grid;place-items:center;
+    font-size:18px;cursor:pointer;flex:0 0 auto;
+  }
+  .iconbtn:active{transform:scale(.97)}
+  .iconbtn svg{width:22px;height:22px}
+  .player .play svg{width:26px;height:26px}
+  .player .nav svg{width:22px;height:22px}
+  .drop .big svg{width:58px;height:58px;color:var(--accent)}
+  main{padding:14px;max-width:760px;margin:0 auto}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;box-shadow:var(--shadow);margin-bottom:14px}
+  .hint{font-size:13.5px;color:var(--ink-soft)}
+  .drop{
+    border:2px dashed var(--line);border-radius:18px;background:var(--card);
+    padding:26px 16px;text-align:center;transition:.15s;
+  }
+  .drop.over{border-color:var(--accent);background:var(--accent-soft)}
+  .drop .big{font-size:40px;line-height:1;margin-bottom:8px}
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    background:var(--accent);color:#fff;border:none;border-radius:14px;
+    padding:13px 20px;font-size:16px;font-family:inherit;font-weight:600;cursor:pointer;
+    min-height:48px;
+  }
+  .btn:disabled{opacity:.5}
+  .btn.ghost{background:transparent;color:var(--accent);border:1.5px solid var(--accent)}
+  .btn.small{padding:9px 14px;font-size:14px;min-height:40px;border-radius:12px}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .stack{display:flex;flex-direction:column;gap:10px}
+  .warn{background:var(--warn-bg);border:1px solid #ecd3ae;color:var(--warn);border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.65}
+  .ok{color:var(--ok)}
+  .progress{height:8px;border-radius:99px;background:var(--accent-soft);overflow:hidden}
+  .progress > i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+  .book-head{display:flex;gap:12px;align-items:flex-start}
+  .book-head .t{font-weight:700;font-size:17px;line-height:1.5;word-break:break-word}
+  .seg{
+    text-align:start;
+    padding:11px 13px;border-radius:14px;border:1px solid transparent;cursor:pointer;
+    margin-bottom:8px;transition:background .15s;position:relative;
+  }
+  .seg:hover{background:#faf5ec}
+  .seg.current{background:var(--accent-soft);border-color:#e0c9a6}
+  .seg.flagged{background:#fdf0dd;border-color:#ecd3ae}
+  .seg .badge{font-size:11.5px;color:var(--warn);display:none;margin-top:6px}
+  .seg.flagged .badge{display:block}
+  .seg .num{font-size:11.5px;color:var(--ink-soft);display:block;margin-bottom:2px}
+  #reader{display:none}
+  #reader.on{display:block}
+  #uploader.hidden{display:none}
+  .player{
+    position:fixed;left:0;right:0;bottom:0;z-index:30;
+    background:rgba(255,253,248,.98);border-top:1px solid var(--line);
+    box-shadow:0 -4px 18px rgba(70,50,25,.09);
+    padding:10px 14px calc(10px + env(safe-area-inset-bottom));
+    display:none;
+  }
+  .player.on{display:block}
+  .player .line1{display:flex;align-items:center;gap:12px}
+  .player .play{
+    width:58px;height:58px;border-radius:50%;border:none;background:var(--accent);color:#fff;
+    font-size:24px;display:grid;place-items:center;cursor:pointer;flex:0 0 auto;
+  }
+  .player .nav{width:46px;height:46px;border-radius:14px;border:1px solid var(--line);background:var(--card);font-size:19px;cursor:pointer;flex:0 0 auto}
+  .player .now{flex:1;min-width:0}
+  .player .now .lbl{font-size:12.5px;color:var(--ink-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .player .now .txt{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+  .sheet{
+    position:fixed;inset:0;z-index:40;background:rgba(30,22,14,.42);
+    display:none;align-items:flex-end;justify-content:center;
+  }
+  .sheet.on{display:flex}
+  .sheet .panel{
+    background:var(--paper);width:100%;max-width:640px;max-height:92vh;overflow:auto;
+    border-radius:22px 22px 0 0;padding:16px 16px calc(22px + env(safe-area-inset-bottom));
+  }
+  .sheet h2{font-size:18px;margin:4px 0 12px}
+  .sheet h3{font-size:15px;margin:18px 0 8px}
+  label.field{display:block;margin-bottom:12px}
+  label.field > span{display:block;font-size:13.5px;color:var(--ink-soft);margin-bottom:6px}
+  input[type=text],input[type=password],input[type=number],select,textarea{
+    width:100%;font-family:inherit;font-size:16px;color:var(--ink);background:var(--card);
+    border:1px solid var(--line);border-radius:12px;padding:11px 12px;min-height:46px;
+  }
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  .tabs{display:flex;gap:8px;margin-bottom:12px}
+  .tabs button{
+    flex:1;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--card);
+    font-family:inherit;font-size:14.5px;cursor:pointer;color:var(--ink-soft)
+  }
+  .tabs button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .pill{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--accent-soft);color:var(--accent)}
+  .kv{display:flex;justify-content:space-between;gap:10px;font-size:14px;padding:6px 0;border-bottom:1px dashed var(--line)}
+  .kv:last-child{border-bottom:none}
+  .toast{
+    position:fixed;bottom:calc(160px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%) translateY(20px);
+    background:#2a2119;color:#fff;padding:11px 18px;border-radius:14px;font-size:14px;
+    opacity:0;transition:.25s;pointer-events:none;z-index:60;max-width:90vw;text-align:center;
+  }
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .spin{display:inline-block;width:16px;height:16px;border:2px solid #fff6;border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite;vertical-align:-3px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  @media (min-width:700px){ body{font-size:18px} }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>قارئي</h1>
+    <div class="sub">ارفع أي PDF عربي واسمعه بصوت</div>
+  </div>
+  <div class="grow"></div>
+  <button class="iconbtn" id="btnSettings" title="الإعدادات" aria-label="الإعدادات"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="3.1"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/></svg></button>
+</header>
+
+<main>
+  <!-- شاشة الرفع -->
+  <section id="uploader">
+    <div class="card">
+      <div class="drop" id="drop">
+        <div class="big"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M24 12c-3.4-2.4-8-3.4-13-3v27c5-.4 9.6.6 13 3 3.4-2.4 8-3.4 13-3V9c-5-.4-9.6.6-13 3z"/><path d="M24 12v27"/></svg></div>
+        <div style="font-weight:700;margin-bottom:6px">ارفع كتابك</div>
+        <div class="hint" style="margin-bottom:14px">اسحب ملف PDF هنا أو اختاره من جهازك</div>
+        <button class="btn" id="btnPick">اختار ملف PDF</button>
+        <input type="file" id="fileInput" accept="application/pdf,.pdf" class="sr">
+      </div>
+      <p class="hint" style="margin:12px 0 0">
+        الملف بيتقرا جوه المتصفح على جهازك — مفيش رفع لأي سيرفر، ومفيش حساب ولا اشتراك.
+      </p>
+    </div>
+
+    <div class="card" id="resumeCard" style="display:none">
+      <div class="row" style="justify-content:space-between">
+        <div style="min-width:0">
+          <div class="pill">آخر كتاب</div>
+          <div class="t" id="resumeTitle" style="font-weight:700;margin-top:6px;word-break:break-word"></div>
+          <div class="hint" id="resumeMeta"></div>
+        </div>
+        <div class="stack" style="flex:0 0 auto">
+          <button class="btn small" id="btnResume">كمّل</button>
+          <button class="btn small ghost" id="btnForget">امسح</button>
+        </div>
+      </div>
+    </div>
+
+  </section>
+
+  <div class="card" id="statusCard" style="display:none">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <strong id="statusTitle">جاري قراءة الملف…</strong>
+        <span class="hint" id="statusCount"></span>
+      </div>
+      <div class="progress"><i id="statusBar"></i></div>
+      <div class="hint" id="statusNote" style="margin-top:8px"></div>
+    </div>
+
+  <!-- شاشة القراءة -->
+  <section id="reader">
+    <div class="card">
+      <div class="book-head">
+        <div style="flex:1;min-width:0">
+          <div class="t" id="bookTitle"></div>
+          <div class="hint" id="bookMeta"></div>
+        </div>
+        <button class="iconbtn" id="btnClose" title="اقفل الكتاب" aria-label="اقفل الكتاب"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div id="ocrWarn" class="warn" style="display:none;margin-top:12px"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn small ghost" id="btnPreviewText">شكل النص قبل القراءة</button>
+        <span class="hint" id="voicePill"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div id="segments"></div>
+    </div>
+  </section>
+</main>
+
+<!-- المشغل -->
+<div class="player" id="player">
+  <div class="progress" style="margin-bottom:10px"><i id="playBar"></i></div>
+  <div class="line1">
+    <button class="nav" id="btnPrev" aria-label="المقطع السابق"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+    <button class="play" id="btnPlay" aria-label="تشغيل"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 4.8v14.4L20 12z"/></svg></button>
+    <button class="nav" id="btnNext" aria-label="المقطع التالي"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="now">
+      <div class="lbl" id="nowLabel">مقطع ١ من ١</div>
+      <div class="txt" id="nowText"></div>
+    </div>
+  </div>
+</div>
+
+<!-- إعدادات -->
+<div class="sheet" id="sheet">
+  <div class="panel">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">الإعدادات</h2>
+      <button class="iconbtn" id="btnCloseSheet" aria-label="اقفل"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+
+    <h3>الصوت</h3>
+    <div class="tabs" id="modeTabs">
+      <button data-mode="device" class="active">صوت الموبايل (مجاني)</button>
+      <button data-mode="gemini">Gemini TTS</button>
+    </div>
+
+    <div id="panelDevice">
+      <label class="field">
+        <span>الصوت</span>
+        <select id="voiceSelect"></select>
+      </label>
+      <label class="field">
+        <span>السرعة: <b id="rateVal">١٫٠</b>×</span>
+        <input type="range" id="rateRange" min="0.6" max="1.6" step="0.05" value="1">
+      </label>
+      <p class="hint">ده صوت الموبايل نفسه: مجاني، من غير إنترنت، من غير مفتاح. جودته بتختلف حسب الجهاز، ولو مش لاقي صوت عربي في الجهاز هنبهك.</p>
+    </div>
+
+    <div id="panelGemini" style="display:none">
+      <div class="warn" style="margin-bottom:12px">
+        المفتاح بيتحفظ في المتصفح على جهازك بس (مش بيتبعت لأي حد). وقت توليد الصوت، نص المقطع بيتبعت لجوجل عشان ترجّعه صوت — مش الملف كله. لو مسحت بيانات المتصفح، المفتاح بيتمسح معاها.
+      </div>
+      <label class="field">
+        <span>مفتاح Gemini API</span>
+        <input type="password" id="apiKey" placeholder="AIza..." autocomplete="off" spellcheck="false">
+      </label>
+      <div class="row" style="margin-bottom:12px">
+        <button class="btn small ghost" id="btnTestKey">اختبر المفتاح</button>
+        <span class="hint" id="keyState"></span>
+      </div>
+      <label class="field">
+        <span>الموديل</span>
+        <input type="text" id="ttsModel" placeholder="gemini-2.5-flash-preview-tts" spellcheck="false">
+      </label>
+      <label class="field">
+        <span>الصوت</span>
+        <select id="geminiVoice">
+          <option value="Fola">Fola — مصري</option>
+          <option value="Kore">Kore</option>
+          <option value="Puck">Puck</option>
+          <option value="Charon">Charon</option>
+          <option value="Aoede">Aoede</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>فحص المقاطع آليًا قبل ما تسمعها</span>
+        <div class="row">
+          <input type="checkbox" id="verifyToggle" checked style="width:22px;height:22px;min-height:0">
+          <span class="hint" style="margin:0">بنسمّع الصوت ونقارنه بالنص؛ أي مقطع مش مطابق بيتعلّم عليه ويتولد تاني.</span>
+        </div>
+      </label>
+      <label class="field">
+        <span>موديل الفحص</span>
+        <input type="text" id="verifyModel" placeholder="gemini-2.5-flash" spellcheck="false">
+      </label>
+      <button class="btn" id="btnDownloadAll" style="width:100%;margin-top:4px">تنزيل الكتاب كله ملف صوتي واحد</button>
+      <div class="progress" style="margin-top:10px"><i id="dlBar"></i></div>
+      <div class="hint" id="dlState" style="margin-top:6px"></div>
+    </div>
+
+    <h3>القراءة</h3>
+    <label class="field">
+      <span>سرعة تشغيل Gemini</span>
+      <input type="range" id="geminiRate" min="0.7" max="1.5" step="0.05" value="1">
+    </label>
+
+    <h3>عن التطبيق</h3>
+    <p class="hint">
+      «قارئي» بيشتغل كله على جهازك: استخراج النص، التقسيم، وحفظ مكانك. مجاني بالكامل، من غير حساب ولا اشتراك.
+      <span id="buildTag"></span>
+    </p>
+    <button class="btn ghost" id="btnWipe" style="width:100%">امسح كل بيانات التطبيق من الجهاز</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="vendor/pdf.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
