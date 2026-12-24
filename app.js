@@ -440,6 +440,115 @@ function pickVoice() {
   return voices.find((v) => (v.voiceURI || v.name) === settings.voiceURI) || voices.find((v) => /^ar/i.test(v.lang)) || null;
 }
 
+/* ---------- تشخيص الصوت ---------- */
+let lastSpeechError = '';
+const TTS_INTENT = 'intent:#Intent;action=com.android.settings.TTS_SETTINGS;end';
+
+function arabicVoices() { return (voices || []).filter((v) => /^ar/i.test(v.lang || '')); }
+function voiceState() {
+  return {
+    total: (voices || []).length,
+    arabic: arabicVoices().length,
+    names: arabicVoices().map((v) => (v.name || '') + ' (' + v.lang + ')').slice(0, 4),
+    speaking: !!(window.speechSynthesis && speechSynthesis.speaking),
+    supported: 'speechSynthesis' in window,
+    error: lastSpeechError
+  };
+}
+
+function bannerHtml(kind) {
+  const st = voiceState();
+  if (kind === 'noarabic') {
+    return '<b>مفيش صوت عربي متسطّب على الموبايل</b><br>' +
+      'المتصفح بيسلّم الكلام لمحرك تحويل النص لكلام بتاع أندرويد، وموبايلك مش لاقي فيه صوت عربي — عشان كده مش بيطلع صوت.<br><br>' +
+      '<b>الحل (مرة واحدة):</b><br>' +
+      '١. نزّل تطبيق «Speech Services by Google» من Play Store لو مش متسطّب.<br>' +
+      '٢. الإعدادات ← إدارة عامة ← اللغة والإدخال ← خرج الكلام (Text-to-speech) ← اختار Google ← نزّل اللغة العربية.<br><br>' +
+      'أو استخدم <b>Gemini</b> — بيشتغل من غير أي تسطيب.' +
+      '<div class="row" style="margin-top:10px">' +
+      '<button class="btn small" id="btnBannerGemini">استخدم Gemini</button>' +
+      '<button class="btn small ghost" id="btnBannerTest">جرّب صوت تجريبي</button>' +
+      '<a class="btn small ghost" href="' + TTS_INTENT + '">افتح إعدادات الصوت</a>' +
+      '</div>' +
+      '<div class="hint" style="margin-top:8px">أصوات الجهاز: ' + toArabicDigits(st.total) + ' · عربي: ' + toArabicDigits(st.arabic) + '</div>';
+  }
+  if (kind === 'error') {
+    return '<b>الصوت مش بيشتغل</b><br>' + (st.error ? 'رسالة الخطأ من المتصفح: <code>' + st.error + '</code><br>' : '') +
+      'جرّب «صوت تجريبي»؛ لو مفيش صوت خالص يبقى محتاج صوت عربي على الموبايل أو استخدم Gemini.' +
+      '<div class="row" style="margin-top:10px">' +
+      '<button class="btn small" id="btnBannerGemini">استخدم Gemini</button>' +
+      '<button class="btn small ghost" id="btnBannerTest">جرّب صوت تجريبي</button>' +
+      '<a class="btn small ghost" href="' + TTS_INTENT + '">افتح إعدادات الصوت</a>' +
+      '</div>';
+  }
+  return '';
+}
+
+function showVoiceBanner(kind) {
+  const html = bannerHtml(kind);
+  const box = $('voiceBanner');
+  const home = $('voiceBannerHome');
+  const inner = $('voiceBannerHomeInner');
+  [box, home].forEach((n) => { if (n) n.style.display = 'block'; });
+  if (box) box.innerHTML = html;
+  if (inner) inner.innerHTML = html;
+  wireBannerButtons();
+}
+function hideVoiceBanner() {
+  ['voiceBanner', 'voiceBannerHome'].forEach((id) => { const n = $(id); if (n) n.style.display = 'none'; });
+}
+function wireBannerButtons() {
+  document.querySelectorAll('#btnBannerGemini').forEach((b) => {
+    b.onclick = () => { setMode('gemini'); openSheet(); toast('اتحول لـGemini — حط مفتاحك من الإعدادات', 4000); };
+  });
+  document.querySelectorAll('#btnBannerTest').forEach((b) => { b.onclick = () => testDeviceVoice(); });
+}
+
+function speechFailed(msg) {
+  playing = false;
+  updateCurrent();
+  if (msg) lastSpeechError = msg;
+  showVoiceBanner('error');
+  toast(msg || 'الصوت مش بيشتغل', 5000);
+}
+
+/* يجرّب صوت الجهاز ويوري النتيجة على الشاشة */
+async function testDeviceVoice() {
+  const out = $('diagResult');
+  if (out) out.textContent = 'بجرب…';
+  if (!('speechSynthesis' in window)) {
+    if (out) out.textContent = 'المتصفح ده مش بيدعم النطق.';
+    speechFailed('المتصفح مش بيدعم النطق');
+    return;
+  }
+  try { speechSynthesis.cancel(); } catch (e) {}
+  const ar = arabicVoices();
+  const v = ar[0] || null;
+  const u = new SpeechSynthesisUtterance('اختبار الصوت: واحد، اتنين، تلاتة.');
+  try { if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = 'ar-EG'; } } catch (e) { u.lang = 'ar-EG'; }
+  let started = false;
+  u.onstart = () => { started = true; };
+  u.onend = () => {
+    if (out) out.textContent = 'الصوت شغال ✓' + (v ? ' (' + v.name + ')' : '');
+    toast('الصوت شغال ✓', 2500);
+  };
+  u.onerror = (e) => {
+    const code = (e && e.error) || 'خطأ غير معروف';
+    lastSpeechError = code;
+    if (out) out.textContent = 'الخطأ: ' + code;
+    showVoiceBanner('error');
+  };
+  setTimeout(() => { try { speechSynthesis.speak(u); } catch (e) { speechFailed(e.message); } }, 60);
+  setTimeout(() => {
+    if (!started) {
+      const msg = ar.length ? 'مفيش صوت طالع (المحرك موجود بس مش بينطق)' : 'مفيش صوت عربي على الموبايل';
+      lastSpeechError = msg;
+      if (out) out.textContent = msg + ' — جرّب Gemini.';
+      showVoiceBanner(ar.length ? 'error' : 'noarabic');
+    }
+  }, 2600);
+}
+
 /* ---------- عرض المقاطع ---------- */
 function renderSegments() {
   const box = $('segments');
@@ -510,14 +619,15 @@ function chunkForDevice(text) {
   return out;
 }
 function deviceStart(i) {
-  if (!('speechSynthesis' in window)) { toast('جهازك مش بيدعم النطق من المتصفح'); return; }
-  speechSynthesis.cancel();
+  if (!('speechSynthesis' in window)) { speechFailed('جهازك مش بيدعم النطق من المتصفح'); return; }
+  try { speechSynthesis.cancel(); } catch (e) {}
   index = i;
   speakPieces = chunkForDevice(book.segments[i].text);
   speakPos = 0;
   playing = true;
   updateCurrent(); savePosition();
-  deviceSpeakNext();
+  // كروم أندرويد بيسقط أول كلمة لو نطقت فورًا بعد cancel
+  setTimeout(() => { if (playing) deviceSpeakNext(); }, 90);
 }
 function deviceSpeakNext() {
   if (!playing) return;
@@ -526,13 +636,22 @@ function deviceSpeakNext() {
   const v = pickVoice();
   try { if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = 'ar-EG'; } } catch (e) { u.lang = 'ar-EG'; }
   u.rate = settings.deviceRate;
-  u.onend = () => { if (playing) deviceSpeakNext(); };
+  let started = false;
+  const watch = setTimeout(() => {
+    if (!started && playing) {
+      const ar = arabicVoices();
+      speechFailed(ar.length ? 'المحرك موجود بس مفيش صوت طالع — جرّب Gemini' : 'مفيش صوت عربي على الموبايل — جرّب Gemini');
+    }
+  }, 3000);
+  u.onstart = () => { started = true; clearTimeout(watch); };
+  u.onend = () => { clearTimeout(watch); if (playing) deviceSpeakNext(); };
   u.onerror = (e) => {
+    clearTimeout(watch);
     if (e && (e.error === 'interrupted' || e.error === 'canceled')) return;
-    playing = false; updateCurrent();
-    toast('الجهاز وقف القراءة: ' + (e && e.error ? e.error : 'خطأ'));
+    speechFailed('خطأ الصوت: ' + ((e && e.error) || 'غير معروف'));
   };
-  speechSynthesis.speak(u);
+  try { speechSynthesis.speak(u); }
+  catch (err) { clearTimeout(watch); speechFailed('المتصفح رفض التشغيل: ' + err.message); }
 }
 function deviceStop() {
   playing = false;
@@ -911,6 +1030,7 @@ function openSheet() {
   $('buildTag').textContent = ' (نسخة ' + BUILD + ')';
   setMode(settings.mode, true);
   refreshVoices();
+  updateDiag();
 }
 function closeSheet() { $('sheet').classList.remove('on'); }
 $('btnSettings').addEventListener('click', openSheet);
@@ -919,6 +1039,8 @@ $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) close
 
 function setMode(mode, silent) {
   settings.mode = mode; saveSettings();
+  if (!silent) { try { localStorage.setItem('qaree.modeChosen', '1'); } catch (e) {} }
+  if (!silent && mode === 'gemini') { const n = $('voiceBanner'); if (n) n.style.display = 'none'; }
   $('panelDevice').style.display = mode === 'device' ? 'block' : 'none';
   $('panelGemini').style.display = mode === 'gemini' ? 'block' : 'none';
   [...$('modeTabs').children].forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
@@ -1028,6 +1150,32 @@ $('btnWipe').addEventListener('click', async () => {
   location.reload();
 });
 
+/* ---------- قرار الصوت الافتراضي ---------- */
+function updateDiag() {
+  const el = $('voiceDiag');
+  if (!el) return;
+  const st = voiceState();
+  el.innerHTML = 'أصوات الجهاز: ' + toArabicDigits(st.total) + ' · أصوات عربية: ' + toArabicDigits(st.arabic) +
+    (st.names.length ? '<br>' + st.names.join(' · ') : '') +
+    '<br>دعم النطق في المتصفح: ' + (st.supported ? 'موجود' : 'مش موجود') +
+    (st.error ? '<br>آخر خطأ: ' + st.error : '');
+}
+
+function evaluateVoices() {
+  refreshVoices();
+  const ar = arabicVoices();
+  if (!ar.length) {
+    showVoiceBanner('noarabic');
+    if (settings.mode === 'device' && !localStorage.getItem('qaree.modeChosen')) {
+      setMode('gemini', true);
+      toast('مفيش صوت عربي على الموبايل — اتحوّل لـGemini تلقائيًا', 6000);
+    }
+  } else if (!lastSpeechError) {
+    hideVoiceBanner();
+  }
+  updateDiag();
+}
+
 /* ---------- تشغيل ---------- */
 function init() {
   if (window.pdfjsLib) {
@@ -1038,8 +1186,10 @@ function init() {
   }
   refreshVoices();
   if ('speechSynthesis' in window) {
-    speechSynthesis.addEventListener('voiceschanged', refreshVoices);
+    speechSynthesis.addEventListener('voiceschanged', evaluateVoices);
   }
+  setTimeout(evaluateVoices, 700);
+  setTimeout(evaluateVoices, 2500);
   setMode(settings.mode, true);
   showResumeCard();
   updateCurrent();
@@ -1232,5 +1382,6 @@ function rebuildSegments(keepQuiet) {
   if (!keepQuiet) toast('بقى فيه ' + toArabicDigits(segs.length) + ' مقطع', 2500);
 }
 
+$('btnDiagVoice').addEventListener('click', () => testDeviceVoice());
 $('btnOcr').addEventListener('click', runOcr);
 $('btnOcrStop').addEventListener('click', () => { ocrStop = true; setOcrState('بيوقف…'); });
