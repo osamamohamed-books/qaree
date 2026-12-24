@@ -1,4 +1,4 @@
-const CACHE = 'qaree-v3';
+const CACHE = 'qaree-v4';
 const SHELL = [
   './',
   './index.html',
